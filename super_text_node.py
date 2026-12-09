@@ -32,6 +32,8 @@ def _extract_texts(texts_json: str) -> list[str]:
     texts: list[str] = []
     for item in data:
         if isinstance(item, dict):
+            if not item.get("enabled", True):
+                continue
             texts.append(str(item.get("text", "")))
         elif item is None:
             texts.append("")
@@ -45,8 +47,8 @@ class SuperTextConcat:
 
     DEFAULT_FIELDS_JSON = json.dumps(
         [
-            {"text": "", "height": 110},
-            {"text": "", "height": 110},
+            {"text": "", "height": 110, "enabled": True, "title": ""},
+            {"text": "", "height": 110, "enabled": True, "title": ""},
         ]
     )
 

@@ -6,7 +6,7 @@ const MAX_FIELD_HEIGHT = 900;
 const DEFAULT_NODE_WIDTH = 380;
 const MIN_FIELDS = 2;
 
-const FIELD_HEADER_HEIGHT = 22;
+const FIELD_HEADER_HEIGHT = 24;
 const RESIZE_HANDLE_HEIGHT = 10;
 const FIELD_BORDER_HEIGHT = 2;
 const FIELD_GAP = 6;
@@ -257,6 +257,8 @@ app.registerExtension({
                 const payload = fields.map((f) => ({
                     text: f.textarea.value,
                     height: f.height,
+                    enabled: f.enabled,
+                    title: f.title,
                 }));
                 textsJsonWidget.value = JSON.stringify(payload);
                 app.graph?.setDirtyCanvas?.(true, false);
@@ -265,12 +267,34 @@ app.registerExtension({
             function updateFieldLabelsAndButtons() {
                 const disableRemove = fields.length <= MIN_FIELDS;
                 fields.forEach((f, idx) => {
-                    f.labelEl.textContent = `Text ${idx + 1}`;
+                    f.titleInput.placeholder = `Text ${idx + 1}`;
+                    f.moveUpBtn.disabled = idx === 0;
+                    f.moveDownBtn.disabled = idx === fields.length - 1;
                     f.removeBtn.disabled = disableRemove;
                     f.removeBtn.title = disableRemove
                         ? "Minimum of 2 text fields required"
                         : "Remove text field";
                 });
+            }
+
+            function moveField(fieldObj, delta) {
+                const idx = fields.indexOf(fieldObj);
+                const targetIdx = idx + delta;
+                if (idx === -1 || targetIdx < 0 || targetIdx >= fields.length) return;
+
+                const swapped = fields[targetIdx];
+                fields[targetIdx] = fieldObj;
+                fields[idx] = swapped;
+
+                if (delta < 0) {
+                    fieldsList.insertBefore(fieldObj.fieldEl, swapped.fieldEl);
+                } else {
+                    fieldsList.insertBefore(swapped.fieldEl, fieldObj.fieldEl);
+                }
+
+                updateFieldLabelsAndButtons();
+                serializeFields();
+                refreshHighlights(true);
             }
 
             function scrollToActiveMatch() {
@@ -461,23 +485,70 @@ app.registerExtension({
                 }
             }
 
-            function addField(initialText = "", initialHeight = DEFAULT_FIELD_HEIGHT, skipSizeSync = false) {
+            function addField(
+                initialText = "",
+                initialHeight = DEFAULT_FIELD_HEIGHT,
+                skipSizeSync = false,
+                initialEnabled = true,
+                initialTitle = ""
+            ) {
                 const height = clampHeight(initialHeight);
+                const enabled = initialEnabled !== false;
+                const title = typeof initialTitle === "string" ? initialTitle : "";
 
                 const fieldEl = document.createElement("div");
                 fieldEl.className = "st-field";
+                fieldEl.classList.toggle("st-field-disabled", !enabled);
 
                 const headerEl = document.createElement("div");
                 headerEl.className = "st-field-header";
 
-                const labelEl = document.createElement("span");
-                labelEl.className = "st-field-label";
+                const headerLeft = document.createElement("div");
+                headerLeft.className = "st-field-header-left";
+
+                const switchLabel = document.createElement("label");
+                switchLabel.className = "st-switch";
+                switchLabel.title = enabled ? "Disable text block" : "Enable text block";
+
+                const switchInput = document.createElement("input");
+                switchInput.type = "checkbox";
+                switchInput.className = "st-switch-input";
+                switchInput.checked = enabled;
+
+                const switchSlider = document.createElement("span");
+                switchSlider.className = "st-switch-slider";
+
+                switchLabel.appendChild(switchInput);
+                switchLabel.appendChild(switchSlider);
+
+                const titleInput = document.createElement("input");
+                titleInput.type = "text";
+                titleInput.className = "st-field-title-input";
+                titleInput.maxLength = 80;
+                titleInput.spellcheck = false;
+                titleInput.title = "Edit block title";
+                titleInput.value = title;
+
+                headerLeft.appendChild(switchLabel);
+                headerLeft.appendChild(titleInput);
 
                 const headerRight = document.createElement("div");
                 headerRight.className = "st-field-header-right";
 
                 const matchesBadgeEl = document.createElement("span");
                 matchesBadgeEl.className = "st-field-matches";
+
+                const moveUpBtn = document.createElement("button");
+                moveUpBtn.type = "button";
+                moveUpBtn.className = "st-field-move";
+                moveUpBtn.title = "Move text block up";
+                moveUpBtn.textContent = "↑";
+
+                const moveDownBtn = document.createElement("button");
+                moveDownBtn.type = "button";
+                moveDownBtn.className = "st-field-move";
+                moveDownBtn.title = "Move text block down";
+                moveDownBtn.textContent = "↓";
 
                 const removeBtn = document.createElement("button");
                 removeBtn.type = "button";
@@ -486,8 +557,10 @@ app.registerExtension({
                 removeBtn.textContent = "✕";
 
                 headerRight.appendChild(matchesBadgeEl);
+                headerRight.appendChild(moveUpBtn);
+                headerRight.appendChild(moveDownBtn);
                 headerRight.appendChild(removeBtn);
-                headerEl.appendChild(labelEl);
+                headerEl.appendChild(headerLeft);
                 headerEl.appendChild(headerRight);
 
                 const editorWrap = document.createElement("div");
@@ -525,8 +598,12 @@ app.registerExtension({
 
                 const fieldObj = {
                     fieldEl,
-                    labelEl,
+                    switchInput,
+                    switchLabel,
+                    titleInput,
                     matchesBadgeEl,
+                    moveUpBtn,
+                    moveDownBtn,
                     removeBtn,
                     editorWrap,
                     backdrop,
@@ -534,8 +611,34 @@ app.registerExtension({
                     textarea,
                     resizeHandle,
                     height,
+                    enabled,
+                    title,
                 };
                 fields.push(fieldObj);
+
+                switchInput.addEventListener("change", () => {
+                    fieldObj.enabled = switchInput.checked;
+                    fieldEl.classList.toggle("st-field-disabled", !fieldObj.enabled);
+                    switchLabel.title = fieldObj.enabled ? "Disable text block" : "Enable text block";
+                    serializeFields();
+                });
+
+                titleInput.addEventListener("focus", () => {
+                    lastInteractedNodeId = node.id;
+                });
+
+                titleInput.addEventListener("input", () => {
+                    fieldObj.title = titleInput.value;
+                    serializeFields();
+                });
+
+                titleInput.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        titleInput.blur();
+                    }
+                });
 
                 textarea.addEventListener("focus", () => {
                     lastInteractedNodeId = node.id;
@@ -554,6 +657,16 @@ app.registerExtension({
                 textarea.addEventListener("scroll", () => {
                     backdrop.scrollTop = textarea.scrollTop;
                     backdrop.scrollLeft = textarea.scrollLeft;
+                });
+
+                moveUpBtn.addEventListener("click", () => {
+                    lastInteractedNodeId = node.id;
+                    moveField(fieldObj, -1);
+                });
+
+                moveDownBtn.addEventListener("click", () => {
+                    lastInteractedNodeId = node.id;
+                    moveField(fieldObj, 1);
                 });
 
                 removeBtn.addEventListener("click", () => {
@@ -780,9 +893,15 @@ app.registerExtension({
                     fields.length = 0;
                     for (const item of parsed) {
                         if (typeof item === "object" && item !== null) {
-                            addField(item.text ?? "", item.height ?? DEFAULT_FIELD_HEIGHT, true);
+                            addField(
+                                item.text ?? "",
+                                item.height ?? DEFAULT_FIELD_HEIGHT,
+                                true,
+                                item.enabled !== false,
+                                item.title ?? ""
+                            );
                         } else {
-                            addField(String(item ?? ""), DEFAULT_FIELD_HEIGHT, true);
+                            addField(String(item ?? ""), DEFAULT_FIELD_HEIGHT, true, true, "");
                         }
                     }
                     while (fields.length < MIN_FIELDS) {
